@@ -1,108 +1,212 @@
 <!doctype html>
-<html lang="en-US">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width" />
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>حسابات المطبخ | عرض سعر</title>
+  <style>
+    * { box-sizing: border-box }
+    body { margin: 0; background: #f4f5f1; color: #20302c;
+           font: 16px/1.6 Tahoma, Arial, sans-serif }
+    main { max-width: 940px; margin: 28px auto; padding: 0 14px }
+    section, details { background: white; padding: 22px; margin-bottom: 16px;
+                       border: 1px solid #dce2db; border-radius: 14px }
+    h1, h2, h3, p { margin: 0 0 10px }
+    small, .hint { color: #556760 }
+    summary { cursor: pointer; font-weight: bold }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(170px,1fr));
+            gap: 12px; margin: 14px 0 }
+    label { display: grid; gap: 4px }
+    input, select, button { font: inherit; border-radius: 7px; padding: 7px 9px }
+    input, select { width: 100%; min-width: 0; border: 1px solid #aebcb4 }
+    button { background: #215e50; color: white; border: 0; cursor: pointer }
+    button.secondary { background: #e8eeea; color: #20302c }
+    .scroll { overflow-x: auto }
+    table { width: 100%; border-collapse: collapse; margin: 12px 0 }
+    th, td { padding: 8px; text-align: right; border-bottom: 1px solid #dde4df }
+    th { background: #edf3ef }
+    td input { width: 85px }
+    .total { padding: 14px; background: #e7f1ea; border-radius: 8px;
+             font-size: 1.2rem; font-weight: bold }
+    .warn { color: #973b19; margin: 8px 0 }
+    .actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px }
+    .print-only { display: none }
+    @media print {
+      body, main, section { background: white; margin: 0; padding: 0 }
+      section { border: none }
+      details, .no-print, .actions, .empty { display: none !important }
+      .print-only { display: inline }
+      .scroll { overflow: visible }
+      tr, .total { break-inside: avoid }
+      h1 { margin-top: 12px }
+    }
+  </style>
+</head>
+<body>
+<main>
+  <details id="settings">
+    <summary>⚙ إعدادات الشركة والأسعار</summary>
+    <p class="hint">الأسعار بالجنيه المصري. سيب السعر فاضي لو لسه متحددش،
+      واكتب صفر لو البند مجاني.</p>
+    <label>اسم الشركة <input id="company" placeholder="اسم شركتك"></label>
+    <div class="grid" id="rates"></div>
+    <h3>سعر التوصيل حسب المحافظة</h3>
+    <div class="grid">
+      <label>المحافظة <select id="editGov"></select></label>
+      <label>سعر التوصيل (جنيه)
+        <input id="editFee" type="number" min="0" step="0.01">
+      </label>
+    </div>
+    <button id="save">حفظ الإعدادات</button>
+    <small id="saveMsg" role="status"></small>
+  </details>
 
-    <title>My page title</title>
-    <link
-      href="https://fonts.googleapis.com/css?family=Open+Sans+Condensed:300|Sonsie+One"
-      rel="stylesheet" />
-    <link rel="stylesheet" href="style.css" />
-  </head>
+  <section>
+    <small id="brand"></small>
+    <h1>عرض سعر مطبخ</h1>
+    <p id="stamp"></p>
+    <div class="grid no-print">
+      <label>اسم العميل <input id="client" placeholder="اسم العميل"></label>
+      <label>رقم التليفون <input id="phone" type="tel" placeholder="اختياري"></label>
+      <label>التوصيل <select id="gov"></select></label>
+    </div>
+    <p class="print-only" id="customerLine"></p>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>البند</th><th>الوحدة</th><th>الكمية</th>
+          <th>سعر الوحدة</th><th>الإجمالي</th></tr></thead>
+        <tbody id="lines"></tbody>
+      </table>
+    </div>
+    <p>إجمالي البنود: <b id="sub"></b></p>
+    <p>التوصيل: <b id="delivery"></b></p>
+    <div class="total">الإجمالي النهائي: <span id="total"></span></div>
+    <p id="warning" class="warn" role="status"></p>
+    <div class="actions">
+      <button id="print">طباعة عرض السعر / حفظ PDF</button>
+      <button id="reset" class="secondary">عرض جديد</button>
+    </div>
+  </section>
+</main>
 
-  <body>
-    <!-- Here is our main header that is used across all the pages of our website -->
+<script>
+  const $ = id => document.getElementById(id);
+  const items = [
+    ["الكبائن السفلية", "متر"], ["الكبائن العلوية", "متر"],
+    ["الكبائن الطولية", "متر"], ["الأدراج", "درج"],
+    ["إضاءة ليد", "متر"], ["أبواب الزجاج", "باب"]
+  ];
+  const govs = ("القاهرة|الجيزة|القليوبية|الإسكندرية|البحيرة|مطروح|الدقهلية|" +
+    "دمياط|كفر الشيخ|الغربية|المنوفية|الشرقية|بورسعيد|الإسماعيلية|السويس|" +
+    "شمال سيناء|جنوب سيناء|بني سويف|الفيوم|المنيا|أسيوط|سوهاج|قنا|" +
+    "الأقصر|أسوان|البحر الأحمر|الوادي الجديد").split("|");
+  const key = "kitchen-prices-v1";
+  let cfg = {company: "", rates: [], fees: {}};
+  try { Object.assign(cfg, JSON.parse(localStorage.getItem(key) || "{}")); }
+  catch { /* استخدم الإعدادات الفارغة لو التخزين غير متاح */ }
+  let draftFees = {...cfg.fees};
+  const fmt = new Intl.NumberFormat("ar-EG", {maximumFractionDigits: 2});
+  const money = n => fmt.format(n) + " ج.م";
+  const has = v => v !== "" && v != null && Number.isFinite(+v) && +v >= 0;
 
-    <header>
-      <h1>Header</h1>
-    </header>
+  $("company").value = cfg.company;
+  $("gov").add(new Option("بدون توصيل", ""));
+  for (const g of govs) {
+    $("gov").add(new Option(g, g));
+    $("editGov").add(new Option(g, g));
+  }
+  function loadFee() {
+    $("editFee").value = draftFees[$("editGov").value] ?? "";
+  }
+  loadFee();
+  $("editGov").onchange = loadFee;
+  $("editFee").oninput = () => {
+    draftFees[$("editGov").value] = $("editFee").value;
+    $("saveMsg").textContent = "";
+  };
 
-    <nav>
-      <ul>
-        <li><a href="#">Home</a></li>
-        <li><a href="#">Our team</a></li>
-        <li><a href="#">Projects</a></li>
-        <li><a href="#">Contact</a></li>
-      </ul>
+  items.forEach(([name, unit], i) => {
+    $("rates").insertAdjacentHTML("beforeend", `<label>${name} — سعر ${unit}
+      <input id="r${i}" type="number" min="0" step="0.01"></label>`);
+    $("r"+i).value = cfg.rates[i] ?? "";
+    $("lines").insertAdjacentHTML("beforeend", `<tr id="row${i}">
+      <td>${name}</td><td>${unit}</td><td>
+      <input class="no-print" aria-label="كمية ${name}" id="q${i}"
+        type="number" min="0" step="${unit === "متر" ? "0.01" : "1"}" placeholder="0">
+      <span class="print-only" id="pq${i}"></span></td>
+      <td id="u${i}"></td><td id="s${i}"></td></tr>`);
+    $("q"+i).oninput = render;
+  });
 
-      <!-- A Search form is another common non-linear way to navigate through a website. -->
+  $("save").onclick = () => {
+    const inputs = [...$("rates").querySelectorAll("input"), $("editFee")];
+    for (const el of inputs) if (!el.reportValidity()) return;
+    for (const [g, v] of Object.entries(draftFees)) {
+      if (v !== "" && (!has(v) || Math.abs(+v*100 - Math.round(+v*100)) > 1e-7)) {
+        $("editGov").value = g; loadFee(); $("editFee").reportValidity(); return;
+      }
+    }
+    cfg = {company: $("company").value.trim(),
+      rates: items.map((_, i) => $("r"+i).value), fees: {...draftFees}};
+    try {
+      localStorage.setItem(key, JSON.stringify(cfg));
+      $("saveMsg").textContent = "تم حفظ الأسعار على الجهاز.";
+    } catch { $("saveMsg").textContent = "تم التطبيق للجلسة فقط؛ التخزين غير متاح."; }
+    render();
+  };
 
-      <form>
-        <input type="search" name="q" placeholder="Search query" />
-        <input type="submit" value="Go!" />
-      </form>
-    </nav>
-
-    <!-- Here is our page's main content -->
-    <main>
-      <!-- It contains an article -->
-      <article>
-        <h2>Article heading</h2>
-
-        <p>
-          Lorem ipsum dolor sit amet, consectetur adipisicing elit. Donec a diam
-          lectus. Set sit amet ipsum mauris. Maecenas congue ligula as quam
-          viverra nec consectetur ant hendrerit. Donec et mollis dolor. Praesent
-          et diam eget libero egestas mattis sit amet vitae augue. Nam tincidunt
-          congue enim, ut porta lorem lacinia consectetur.
-        </p>
-
-        <section>
-          <h3>Subsection</h3>
-
-          <p>
-            Donec ut librero sed accu vehicula ultricies a non tortor. Lorem
-            ipsum dolor sit amet, consectetur adipisicing elit. Aenean ut
-            gravida lorem. Ut turpis felis, pulvinar a semper sed, adipiscing id
-            dolor.
-          </p>
-
-          <p>
-            Pelientesque auctor nisi id magna consequat sagittis. Curabitur
-            dapibus, enim sit amet elit pharetra tincidunt feugiat nist
-            imperdiet. Ut convallis libero in urna ultrices accumsan. Donec sed
-            odio eros.
-          </p>
-        </section>
-
-        <section>
-          <h3>Another subsection</h3>
-
-          <p>
-            Donec viverra mi quis quam pulvinar at malesuada arcu rhoncus. Cum
-            soclis natoque penatibus et manis dis parturient montes, nascetur
-            ridiculus mus. In rutrum accumsan ultricies. Mauris vitae nisi at
-            sem facilisis semper ac in est.
-          </p>
-
-          <p>
-            Vivamus fermentum semper porta. Nunc diam velit, adipscing ut
-            tristique vitae sagittis vel odio. Maecenas convallis ullamcorper
-            ultricied. Curabitur ornare, ligula semper consectetur sagittis,
-            nisi diam iaculis velit, is fringille sem nunc vet mi.
-          </p>
-        </section>
-      </article>
-
-      <!-- the aside content can also be nested within the main content -->
-      <aside>
-        <h2>Related</h2>
-
-        <ul>
-          <li><a href="#">Oh I do like to be beside the seaside</a></li>
-          <li><a href="#">Oh I do like to be beside the sea</a></li>
-          <li><a href="#">Although in the North of England</a></li>
-          <li><a href="#">It never stops raining</a></li>
-          <li><a href="#">Oh well…</a></li>
-        </ul>
-      </aside>
-    </main>
-
-    <!-- And here is our main footer that is used across all the pages of our website -->
-
-    <footer>
-      <p>©Copyright 2050 by nobody. All rights reversed.</p>
-    </footer>
-  </body>
+  function render() {
+    let cents = 0, any = false, valid = true;
+    const issues = [];
+    $("brand").textContent = cfg.company || "حسابات المطبخ";
+    items.forEach(([name], i) => {
+      const el = $("q"+i), q = Number(el.value), rate = cfg.rates[i];
+      const amount = Math.round(q * Number(rate || 0) * 100);
+      $("row"+i).classList.toggle("empty", !q);
+      $("pq"+i).textContent = fmt.format(q);
+      $("u"+i).textContent = has(rate) ? money(+rate) : "غير محدد";
+      $("s"+i).textContent = q && !has(rate) ? "—" : money(amount/100);
+      if (!el.validity.valid) issues.push("راجع كمية " + name);
+      if (q > 0) {
+        any = true;
+        if (!has(rate)) issues.push("حدد سعر " + name + " في الإعدادات");
+      }
+      cents += amount;
+    });
+    valid = !issues.length;
+    const g = $("gov").value, fee = g ? cfg.fees[g] : 0;
+    $("sub").textContent = valid ? money(cents/100) : "—";
+    $("delivery").textContent = (g ? g + " — " : "بدون توصيل — ") +
+      (has(fee) ? money(+fee) : "غير محدد");
+    if (!has(fee)) issues.push("حدد سعر التوصيل لمحافظة " + g);
+    $("total").textContent = !issues.length ? money((cents + Math.round(+fee*100))/100) : "—";
+    $("warning").textContent = issues.join(" • ");
+    $("customerLine").textContent = "العميل: " + ($("client").value.trim() || "—") +
+      ($("phone").value.trim() ? " | تليفون: " + $("phone").value.trim() : "");
+    return any && !issues.length;
+  }
+  function newStamp() {
+    const d = new Date();
+    $("stamp").textContent = "رقم العرض: Q-" + d.getTime().toString(36).toUpperCase() +
+      " | التاريخ: " + d.toLocaleDateString("ar-EG");
+  }
+  $("gov").onchange = render;
+  $("client").oninput = $("phone").oninput = render;
+  $("print").onclick = () => {
+    if (!render()) return alert("أضف كمية في بند واحد على الأقل وراجع الأسعار والكميات.");
+    if (!$("client").value.trim()) {
+      $("client").focus(); return alert("اكتب اسم العميل قبل الطباعة.");
+    }
+    window.print();
+  };
+  $("reset").onclick = () => {
+    if (!confirm("تبدأ عرض جديد؟ بيانات العرض الحالي هتتمسح والأسعار هتفضل محفوظة.")) return;
+    items.forEach((_, i) => $("q"+i).value = "");
+    $("client").value = $("phone").value = $("gov").value = "";
+    newStamp(); render();
+  };
+  if (!cfg.rates.some(has)) $("settings").open = true;
+  newStamp(); render();
+</script>
+</body>
 </html>
